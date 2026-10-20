@@ -1,6 +1,7 @@
 export type Route = {
   id: string | number;
-  routeCode: string;
+  routeCode?: string;
+  code?: string;
   name?: string | null;
   active?: boolean | null;
 };
@@ -14,4 +15,6 @@ export type Stop = {
   longitude: number;
   sequence?: number | null;
   stopOrder?: number | null;
+  lat?: number | null;
+  lng?: number | null;
 };

@@ -18,15 +18,18 @@ function FitBounds({ stops }: { stops: Stop[] }) {
   const map = useMap();
   useEffect(() => {
     if (!stops.length) return;
-    const bounds = L.latLngBounds(stops.map((stop) => [stop.latitude, stop.longitude]));
+    const validStops = stops.filter((stop) => Number.isFinite(stop.latitude) && Number.isFinite(stop.longitude));
+    if (!validStops.length) return;
+    const bounds = L.latLngBounds(validStops.map((stop) => [stop.latitude, stop.longitude]));
     map.fitBounds(bounds, { padding: [30, 30] });
   }, [map, stops]);
   return null;
 }
 
 export default function ShuttleMap({ stops }: { stops: Stop[] }) {
-  const center: [number, number] = stops.length
-    ? [stops[0].latitude, stops[0].longitude]
+  const validStops = stops.filter((stop) => Number.isFinite(stop.latitude) && Number.isFinite(stop.longitude));
+  const center: [number, number] = validStops.length
+    ? [validStops[0].latitude, validStops[0].longitude]
     : [13.9634, 100.5853];
 
   return (
@@ -36,8 +39,8 @@ export default function ShuttleMap({ stops }: { stops: Stop[] }) {
           attribution='&copy; OpenStreetMap contributors'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
-        <FitBounds stops={stops} />
-        {stops.map((stop, index) => (
+        <FitBounds stops={validStops} />
+        {validStops.map((stop, index) => (
           <Marker key={stop.id} position={[stop.latitude, stop.longitude]} icon={icon}>
             <Popup>
               <strong>{stop.nameEn || stop.nameTh || stop.name || `Stop ${index + 1}`}</strong>
