@@ -1,9 +1,9 @@
 export type Route = {
   id: string | number;
-  routeCode?: string;
-  code?: string;
+  routeCode: string;
   name?: string | null;
   active?: boolean | null;
+  color?: string | null;
 };
 
 export type Stop = {
@@ -15,6 +15,17 @@ export type Stop = {
   longitude: number;
   sequence?: number | null;
   stopOrder?: number | null;
-  lat?: number | null;
-  lng?: number | null;
+};
+
+export type Vehicle = {
+  id: string | number;
+  name?: string | null;
+  type?: string | null;
+  routeId?: string | null;
+  status?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  heading?: number | null;
+  speed?: number | null;
+  updatedAt?: string | null;
 };

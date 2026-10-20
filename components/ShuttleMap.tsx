@@ -92,7 +92,8 @@ export default function ShuttleMap({
   routeGeometry?: [number, number][] | null;
 }) {
   const safeStops = stops.filter((stop) => Number.isFinite(stop.latitude) && Number.isFinite(stop.longitude));
-  const center: [number, number] = safeStops.length ? [safeStops[0].latitude, safeStops[0].longitude] : RSU_CAMPUS_CENTER;
+  const firstStop = safeStops[0];
+  const center: [number, number] = firstStop ? [firstStop.latitude, firstStop.longitude] : RSU_CAMPUS_CENTER;
 
   const routePath = safeStops.map((stop) => [stop.latitude, stop.longitude] as [number, number]);
   const normalizedGeometry = normalizeRouteGeometry(routeGeometry);
@@ -105,7 +106,7 @@ export default function ShuttleMap({
 
   return (
     <div className="map-shell">
-      <MapContainer key={safeStops.length > 0 ? `route-${safeStops[0].id}` : "default-map"} center={center} zoom={15} scrollWheelZoom className="map-leaflet">
+      <MapContainer key={firstStop ? `route-${String(firstStop.id)}` : "default-map"} center={center} zoom={15} scrollWheelZoom className="map-leaflet">
         <TileLayer
           attribution='&copy; OpenStreetMap contributors'
           url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"

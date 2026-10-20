@@ -112,7 +112,9 @@ export default function Home() {
     [selectedRouteId, vehicles]
   );
 
-  const activeVehicles = filteredVehicles.filter((vehicle) => vehicle.latitude && vehicle.longitude).length;
+  const activeVehicles = filteredVehicles.filter(
+    (vehicle) => typeof vehicle.latitude === "number" && typeof vehicle.longitude === "number"
+  ).length;
 
   return (
     <main className="page-shell">
