@@ -46,19 +46,30 @@ button, select { font: inherit; }
   display: flex;
   align-items: center;
   gap: 16px;
+  position: relative;
+  top: -12px;
 }
 
 .brand-mark {
   display: grid;
-  place-items: center;
-  width: 58px;
-  height: 58px;
-  border-radius: 18px;
-  color: white;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  background: linear-gradient(135deg, var(--primary), var(--secondary));
-  box-shadow: 0 16px 28px rgba(59, 130, 246, 0.28);
+  place-items: top center;
+  width: 96px;
+  height: 96px;
+  flex: 0 0 96px;
+  border-radius: 12px;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  overflow: hidden;
+}
+
+.brand-mark img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+  object-position: center;
+  padding: 0;
 }
 
 .eyebrow {
@@ -424,6 +435,64 @@ select:focus {
   border-radius: 50%;
   border: 2px solid rgba(255,255,255,0.8);
   box-shadow: 0 0 0 2px rgba(17, 24, 39, 0.08);
+}
+
+.language-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.08);
+}
+
+.language-toggle button {
+  min-width: 44px;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: 0.18s ease;
+}
+
+.language-toggle button.active {
+  background: linear-gradient(135deg, var(--primary), var(--primary-strong));
+  color: white;
+  box-shadow: 0 6px 14px rgba(59, 130, 246, 0.25);
+}
+
+.language-toggle button:focus-visible {
+  outline: 3px solid rgba(59, 130, 246, 0.24);
+  outline-offset: 2px;
+}
+
+.animated-route-highlight {
+  animation: route-flow 1.8s ease-in-out infinite;
+  filter: drop-shadow(0 0 3px rgba(59, 130, 246, 0.65));
+}
+
+@keyframes route-flow {
+  0%, 100% {
+    opacity: 0.72;
+    filter: drop-shadow(0 0 2px rgba(59, 130, 246, 0.45));
+  }
+  50% {
+    opacity: 1;
+    filter: drop-shadow(0 0 7px rgba(59, 130, 246, 0.95));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animated-route-highlight {
+    animation: none;
+  }
 }
 
 @media (max-width: 900px) {

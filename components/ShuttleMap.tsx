@@ -1,9 +1,9 @@
 "use client";
 
 import "leaflet/dist/leaflet.css";
-import { CircleMarker, MapContainer, Marker, Polyline, Popup, TileLayer, useMap } from "react-leaflet";
+import { MapContainer, Marker, Polyline, Popup, TileLayer, useMap } from "react-leaflet";
 import L from "leaflet";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { Stop, Vehicle } from "../types";
 
 const RSU_CAMPUS_CENTER: [number, number] = [14.0311, 100.6068];
@@ -49,35 +49,43 @@ function FitBounds({ stops, routeGeometry }: { stops: Stop[]; routeGeometry?: [n
   const map = useMap();
 
   useEffect(() => {
-    if (routeGeometry && routeGeometry.length > 1) {
-      map.fitBounds(L.latLngBounds(routeGeometry), {
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+
+    timeoutId = setTimeout(() => {
+      if (!map || typeof map.fitBounds !== "function") return;
+
+      if (routeGeometry && routeGeometry.length > 1) {
+        map.invalidateSize({ pan: false });
+        map.fitBounds(L.latLngBounds(routeGeometry), { padding: [40, 40], maxZoom: 14 });
+        return;
+      }
+
+      if (stops.length === 0) {
+        map.invalidateSize({ pan: false });
+        map.setView(RSU_CAMPUS_CENTER, 14);
+        return;
+      }
+
+      map.invalidateSize({ pan: false });
+      map.fitBounds(L.latLngBounds(stops.map((stop) => [stop.latitude, stop.longitude])), {
         padding: [40, 40],
         maxZoom: 14,
       });
-      return;
-    }
+    }, 0);
 
-    if (stops.length === 0) {
-      map.setView(RSU_CAMPUS_CENTER, 14);
-      return;
-    }
-
-    const bounds = L.latLngBounds(stops.map((stop) => [stop.latitude, stop.longitude]));
-    map.fitBounds(bounds, {
-      padding: [40, 40],
-      maxZoom: 14,
-    });
+    return () => {
+      if (timeoutId) clearTimeout(timeoutId);
+    };
   }, [map, routeGeometry, stops]);
 
   return null;
 }
 
 function normalizeRouteGeometry(geometry?: [number, number][] | null): [number, number][] {
-  if (!Array.isArray(geometry) || geometry.length === 0) {
-    return [];
-  }
-
-  return geometry.map(([lat, lng]) => [Number(lat), Number(lng)] as [number, number]);
+  if (!Array.isArray(geometry) || geometry.length === 0) return [];
+  return geometry
+    .map(([lat, lng]) => [Number(lat), Number(lng)] as [number, number])
+    .filter(([lat, lng]) => Number.isFinite(lat) && Number.isFinite(lng));
 }
 
 export default function ShuttleMap({
@@ -91,31 +99,104 @@ export default function ShuttleMap({
   routeColor?: string;
   routeGeometry?: [number, number][] | null;
 }) {
-  const safeStops = stops.filter((stop) => Number.isFinite(stop.latitude) && Number.isFinite(stop.longitude));
-  const firstStop = safeStops[0];
-  const center: [number, number] = firstStop ? [firstStop.latitude, firstStop.longitude] : RSU_CAMPUS_CENTER;
+  const safeStops = stops.filter((stop) =>
+    Number.isFinite(stop.latitude) &&
+    Number.isFinite(stop.longitude) &&
+    !(stop.latitude === 0 && stop.longitude === 0)
+  );
+  const [roadRoute, setRoadRoute] = useState<[number, number][]>([]);
 
-  const routePath = safeStops.map((stop) => [stop.latitude, stop.longitude] as [number, number]);
-  const normalizedGeometry = normalizeRouteGeometry(routeGeometry);
-  const polylinePositions =
-    normalizedGeometry.length > 1
-      ? normalizedGeometry
-      : routePath.length > 1
-        ? routePath
-        : [];
+  useEffect(() => {
+    const backendGeometry = normalizeRouteGeometry(routeGeometry);
+    if (backendGeometry.length > 1) {
+      setRoadRoute(backendGeometry);
+      return;
+    }
+
+    if (safeStops.length < 2) {
+      setRoadRoute([]);
+      return;
+    }
+
+    const controller = new AbortController();
+
+    async function buildRoadRoute() {
+      const loopStops = safeStops.length > 2
+        ? [...safeStops, safeStops[0]]
+        : safeStops;
+      const coordinates = loopStops
+        .map((stop) => `${stop.longitude},${stop.latitude}`)
+        .join(";");
+
+      try {
+        const response = await fetch(
+          `https://router.project-osrm.org/route/v1/driving/${coordinates}?overview=full&geometries=geojson&steps=false&continue_straight=true`,
+          { signal: controller.signal }
+        );
+        if (!response.ok) throw new Error("Road routing unavailable");
+
+        const data = await response.json();
+        const coordinatesFromRoad = data?.routes?.[0]?.geometry?.coordinates;
+        if (!Array.isArray(coordinatesFromRoad)) throw new Error("Road geometry unavailable");
+
+        const roadPositions = coordinatesFromRoad
+          .map(([lng, lat]: [number, number]) => [Number(lat), Number(lng)] as [number, number])
+          .filter(([lat, lng]) => Number.isFinite(lat) && Number.isFinite(lng));
+        setRoadRoute(roadPositions);
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        const fallback = loopStops.map((stop) => [stop.latitude, stop.longitude] as [number, number]);
+        setRoadRoute(fallback);
+      }
+    }
+
+    buildRoadRoute();
+    return () => controller.abort();
+  }, [routeGeometry, stops]);
+
+  const firstStop = safeStops[0];
+  const center: [number, number] = firstStop
+    ? [firstStop.latitude, firstStop.longitude]
+    : RSU_CAMPUS_CENTER;
+
+  const stopRoute = safeStops.map((stop) => [stop.latitude, stop.longitude] as [number, number]);
+  const closedStopRoute = safeStops.length > 2 ? [...stopRoute, stopRoute[0]] : stopRoute;
+  const routePositions = roadRoute.length > 1 ? roadRoute : closedStopRoute;
+  const fitRoute = routePositions.length > 1 ? routePositions : safeStops;
 
   return (
     <div className="map-shell">
-      <MapContainer key={firstStop ? `route-${String(firstStop.id)}` : "default-map"} center={center} zoom={15} scrollWheelZoom className="map-leaflet">
+      <MapContainer
+        center={center}
+        zoom={15}
+        scrollWheelZoom
+        className="map-leaflet"
+      >
         <TileLayer
           attribution='&copy; OpenStreetMap contributors'
           url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
           noWrap
         />
-        <FitBounds stops={safeStops} routeGeometry={routeGeometry ?? (polylinePositions.length > 1 ? polylinePositions : null)} />
+        <FitBounds stops={safeStops} routeGeometry={Array.isArray(fitRoute) ? fitRoute as [number, number][] : null} />
 
-        {polylinePositions.length > 1 && (
-          <Polyline positions={polylinePositions} pathOptions={{ color: routeColor, weight: 5, opacity: 0.9, lineCap: "round" }} />
+        {routePositions.length > 1 && (
+          <>
+            <Polyline
+              positions={routePositions}
+              pathOptions={{ color: "#ffffff", weight: 10, opacity: 0.95, lineCap: "round", lineJoin: "round" }}
+            />
+            <Polyline
+              positions={routePositions}
+              pathOptions={{
+                color: routeColor,
+                weight: 7,
+                opacity: 0.95,
+                lineCap: "round",
+                lineJoin: "round",
+              }}
+              className="animated-route-highlight"
+            />
+          </>
         )}
 
         {safeStops.map((stop, index) => (

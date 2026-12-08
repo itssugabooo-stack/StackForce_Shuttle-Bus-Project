@@ -1,6 +1,10 @@
 import type { Route, Stop, Vehicle } from "../types";
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:5003";
+const API_BASE_URL = (
+  process.env.NEXT_PUBLIC_API_BASE_URL ||
+  process.env.NEXT_PUBLIC_SOCKET_URL ||
+  "http://localhost:5003"
+).replace(/\/$/, "");
 
 async function request<T>(path: string): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, { cache: "no-store" });
@@ -11,31 +15,42 @@ async function request<T>(path: string): Promise<T> {
 }
 
 function normalizeRoute(route: any): Route {
-  const routeCode = route.routeCode ?? route.code ?? String(route.id ?? "");
+  const routeCode = String(route.routeCode ?? route.code ?? route.id ?? "");
+  const englishRouteNames: Record<string, string> = {
+    R01: "On-Campus Loop",
+    R02: "University–Train Station",
+    R03: "University–Future Park",
+  };
 
   return {
-    id: String(route.id),
+    id: String(route.id ?? routeCode),
     routeCode,
-    name: route.name ?? route.routeName ?? route.id,
-    active: route.status !== "inactive",
+    name: englishRouteNames[String(route.id ?? routeCode)] ?? route.name ?? route.routeName ?? routeCode,
+    active: route.status ? route.status === "active" : route.active !== false,
     color: typeof route.color === "string" ? route.color : "#4f46e5",
   };
 }
 
-function normalizeStop(routeStop: any): Stop {
+function normalizeStop(routeStop: any, stopLookup?: Map<string, any>): Stop {
   const stop = routeStop?.stop ?? routeStop ?? {};
-  const latitude = Number(routeStop?.lat ?? routeStop?.latitude ?? stop.lat ?? stop.latitude ?? 0);
-  const longitude = Number(routeStop?.lng ?? routeStop?.longitude ?? stop.lng ?? stop.longitude ?? 0);
+  const stopId = String(stop.id ?? routeStop?.stopId ?? routeStop?.id ?? "");
+  const allStop = stopLookup?.get(stopId);
+  const latitude = Number(
+    routeStop?.lat ?? routeStop?.latitude ?? stop.lat ?? stop.latitude ?? allStop?.lat ?? allStop?.latitude ?? 0
+  );
+  const longitude = Number(
+    routeStop?.lng ?? routeStop?.longitude ?? stop.lng ?? stop.longitude ?? allStop?.lng ?? allStop?.longitude ?? 0
+  );
 
   return {
-    id: String(stop.id ?? routeStop?.stopId ?? ""),
-    name: stop.nameEn ?? stop.nameTh ?? stop.name ?? `Stop ${routeStop?.stopOrder ?? 1}`,
-    nameTh: stop.nameTh ?? null,
-    nameEn: stop.nameEn ?? null,
+    id: stopId,
+    name: stop.nameEn ?? stop.nameTh ?? stop.name ?? allStop?.nameEn ?? allStop?.nameTh ?? `Stop ${routeStop?.stopOrder ?? 1}`,
+    nameTh: stop.nameTh ?? allStop?.nameTh ?? null,
+    nameEn: stop.nameEn ?? allStop?.nameEn ?? null,
     latitude: Number.isFinite(latitude) ? latitude : 0,
     longitude: Number.isFinite(longitude) ? longitude : 0,
-    sequence: routeStop?.stopOrder ?? stop.sequence ?? null,
-    stopOrder: routeStop?.stopOrder ?? stop.stopOrder ?? null,
+    sequence: routeStop?.stopOrder ?? stop.sequence ?? allStop?.sequence ?? null,
+    stopOrder: routeStop?.stopOrder ?? stop.stopOrder ?? allStop?.stopOrder ?? null,
   };
 }
 
@@ -46,39 +61,38 @@ export async function getRoutes(): Promise<Route[]> {
 }
 
 export async function getStops(routeId: string): Promise<Stop[]> {
-  const data = await request<unknown>(`/api/route-stops?routeId=${encodeURIComponent(routeId)}`);
-  const routeStops = Array.isArray(data) ? data : (data as { data?: any[] }).data ?? [];
-
-  const normalized = [...routeStops].map(normalizeStop).sort(
-    (a, b) => (a.stopOrder ?? a.sequence ?? 0) - (b.stopOrder ?? b.sequence ?? 0)
-  );
-
-  const hasRealCoords = normalized.some(
-    (stop) => Number.isFinite(stop.latitude) && Number.isFinite(stop.longitude) && (stop.latitude !== 0 || stop.longitude !== 0)
-  );
-
-  if (hasRealCoords) {
-    return normalized;
-  }
-
   const allStopsData = await request<unknown>("/api/stops");
   const allStops = Array.isArray(allStopsData) ? allStopsData : (allStopsData as { data?: any[] }).data ?? [];
   const stopLookup = new Map(
-    allStops.map((stop: any) => [String(stop.id ?? stop.stopId ?? ""), { latitude: Number(stop.lat ?? stop.latitude), longitude: Number(stop.lng ?? stop.longitude) }])
+    allStops.map((stop: any) => [
+      String(stop.id ?? stop.stopId ?? ""),
+      {
+        latitude: Number(stop.lat ?? stop.latitude),
+        longitude: Number(stop.lng ?? stop.longitude),
+        nameTh: stop.nameTh ?? null,
+        nameEn: stop.nameEn ?? stop.name ?? null,
+      },
+    ])
   );
 
-  return normalized.map((stop) => {
-    const lookup = stopLookup.get(String(stop.id));
-    if (!lookup || !Number.isFinite(lookup.latitude) || !Number.isFinite(lookup.longitude)) {
-      return stop;
-    }
+  const data = await request<unknown>(`/api/route-stops?routeId=${encodeURIComponent(routeId)}`);
+  const routeStops = Array.isArray(data) ? data : (data as { data?: any[] }).data ?? [];
 
-    return {
-      ...stop,
-      latitude: lookup.latitude,
-      longitude: lookup.longitude,
-    };
-  });
+  return [...routeStops]
+    .map((routeStop: any) => {
+      const stopId = String(routeStop?.stopId ?? routeStop?.stop?.id ?? routeStop?.id ?? "");
+      const embeddedStop = routeStop?.stop ?? {};
+      const lookup = stopLookup.get(stopId);
+
+      return normalizeStop(routeStop, new Map([[stopId, {
+        ...embeddedStop,
+        lat: lookup?.latitude,
+        lng: lookup?.longitude,
+        nameTh: embeddedStop.nameTh ?? lookup?.nameTh,
+        nameEn: embeddedStop.nameEn ?? lookup?.nameEn,
+      }]]));
+    })
+    .sort((a, b) => (a.stopOrder ?? a.sequence ?? 0) - (b.stopOrder ?? b.sequence ?? 0));
 }
 
 export async function getRouteGeometry(routeId: string): Promise<[number, number][] | null> {
@@ -110,17 +124,24 @@ export async function getRouteGeometry(routeId: string): Promise<[number, number
 export async function getVehicles(): Promise<Vehicle[]> {
   const data = await request<unknown>("/api/vehicles");
   const vehicles = Array.isArray(data) ? data : (data as { data?: any[] }).data ?? [];
+  return vehicles.map(normalizeVehicle);
+}
 
-  return vehicles.map((vehicle) => ({
-    id: String(vehicle.id),
+export function normalizeVehicle(vehicle: any): Vehicle {
+  const latitude = vehicle.latitude ?? vehicle.lat;
+  const longitude = vehicle.longitude ?? vehicle.lng;
+  const routeId = vehicle.assignedRouteId ?? vehicle.routeId ?? vehicle.route_id ?? null;
+
+  return {
+    id: String(vehicle.id ?? vehicle.vehicleId ?? vehicle.vehicle_id ?? ""),
     name: vehicle.name ?? "Vehicle",
     type: vehicle.type ?? "bus",
-    routeId: vehicle.assignedRouteId ?? vehicle.routeId ?? null,
-    status: vehicle.status ?? "inactive",
-    latitude: typeof vehicle.latitude === "number" ? vehicle.latitude : null,
-    longitude: typeof vehicle.longitude === "number" ? vehicle.longitude : null,
-    heading: typeof vehicle.heading === "number" ? vehicle.heading : null,
-    speed: typeof vehicle.speed === "number" ? vehicle.speed : null,
-    updatedAt: vehicle.updatedAt ?? vehicle.createdAt ?? null,
-  }));
+    routeId: routeId != null ? String(routeId) : null,
+    status: vehicle.status ?? "active",
+    latitude: typeof latitude === "number" ? latitude : latitude != null ? Number(latitude) : null,
+    longitude: typeof longitude === "number" ? longitude : longitude != null ? Number(longitude) : null,
+    heading: typeof vehicle.heading === "number" ? vehicle.heading : vehicle.heading != null ? Number(vehicle.heading) : null,
+    speed: typeof vehicle.speed === "number" ? vehicle.speed : vehicle.speed != null ? Number(vehicle.speed) : null,
+    updatedAt: vehicle.updatedAt ?? vehicle.timestamp ?? vehicle.createdAt ?? null,
+  };
 }

@@ -16,3 +16,7 @@ Backend/.env
 Backend/.env.local
 Backend/generated/prisma/*.db
 Backend/generated/prisma/**/*.db
+.vercel
+.env*
+
+*.tsbuildinfo
